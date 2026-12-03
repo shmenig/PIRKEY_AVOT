@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pirkei-avot-offline-v3';
+const CACHE_NAME = 'pirkei-avot-offline-v4';
 const ASSETS = [
   './',
   './index.html',
