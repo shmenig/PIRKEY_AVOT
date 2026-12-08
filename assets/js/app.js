@@ -227,6 +227,7 @@ const ui = {
     idx: 0,
     mode: 'memorize',    // 'memorize' | 'read'
     openParts: new Set(),
+    openPartHints: new Set(),
     peeked: new Set(),
     hint: false
   },
@@ -235,6 +236,7 @@ const ui = {
 
 function resetCard() {
   ui.study.openParts.clear();
+  ui.study.openPartHints.clear();
   ui.study.peeked.clear();
   ui.study.hint = false;
 }
@@ -536,21 +538,28 @@ function renderStudy() {
     schedule = diff <= 0 ? T.dueNow : T.nextReview(formatWhen(diff));
   }
 
+  const pHints = Array.isArray(m.partHints) ? m.partHints : [];
   const partsHtml = parts.map((text, p) => {
     const open = reading || st.openParts.has(p);
+    const pHintText = pHints[p] || '';
+    const pHintOpen = st.openPartHints.has(p);
     const head = multi ? `
       <div class="part-head">
         <span class="part-tag">${T.part(toHebNumeral(p + 1), toHebNumeral(parts.length))}</span>
-        ${reading ? '' : `<button type="button" class="link-btn" data-action="togglePart" data-p="${p}">${open ? T.hidePart : T.showPart}</button>`}
+        <span class="part-actions">
+          ${pHintText ? `<button type="button" class="link-btn part-hint-btn${pHintOpen ? ' active' : ''}" data-action="togglePartHint" data-p="${p}">${icon('hint')}<span>${T.partHint}</span></button>` : ''}
+          ${reading ? '' : `<button type="button" class="link-btn" data-action="togglePart" data-p="${p}">${open ? T.hidePart : T.showPart}</button>`}
+        </span>
       </div>` : '';
+    const hintHtml = (multi && pHintText && pHintOpen) ? `<div class="part-hint">${pHintText}</div>` : '';
 
-    if (reading) return `<div class="part open">${head}<p class="mishna-text">${text}</p></div>`;
+    if (reading) return `<div class="part open">${head}${hintHtml}<p class="mishna-text">${text}</p></div>`;
 
     const words = tokenize(text).map((tok, w) => {
       const show = open || st.peeked.has(`${p}:${w}`);
       return `<button type="button" class="w${show && !open ? ' peek' : ''}${show ? ' shown' : ''}" data-action="word" data-p="${p}" data-w="${w}" aria-label="${show ? tok.word : T.hiddenWord}">${show ? tok.word : tok.initial}</button>${tok.punct ? `<span class="punct">${tok.punct}</span>` : ''}`;
     }).join(' ');
-    return `<div class="part${open ? ' open' : ''}">${head}<div class="words">${words}</div></div>`;
+    return `<div class="part${open ? ' open' : ''}">${head}${hintHtml}<div class="words">${words}</div></div>`;
   }).join('');
 
   const sessionBar = st.source === 'chapter'
@@ -655,7 +664,8 @@ function renderQuiz() {
 
   const m = BY_ID[q.queue[q.idx]];
   const parts = partsOf(m);
-  const openings = parts.map((p) => tokenize(p).slice(0, 2).map((t) => t.word).join(' ')).join(' | ');
+  const pHints = Array.isArray(m.partHints) && m.partHints.length === parts.length ? m.partHints : [];
+  const maxHints = pHints.length > 1 ? 2 : 1;
   const rateBtn = (qv, cls, label) =>
     `<button type="button" class="btn ${cls}" data-action="answer" data-q="${qv}"><span>${label}</span><small>${formatWhen(previewDays(m.id, qv))}</small></button>`;
 
@@ -669,9 +679,9 @@ function renderQuiz() {
       ${!q.revealed ? `
         <p class="muted center">${Q.sayIt}</p>
         ${q.hint >= 1 ? `<div class="hint">${Q.topic(m.hint)}</div>` : ''}
-        ${q.hint >= 2 ? `<div class="hint">${Q.openings(openings)}</div>` : ''}
+        ${q.hint >= 2 && pHints.length > 1 ? `<div class="hint"><div class="hint-title">${Q.partTopics}</div><ul class="hint-list">${pHints.map((h, i) => `<li><strong>${toHebNumeral(i + 1)}:</strong> ${h}</li>`).join('')}</ul></div>` : ''}
         <div class="row">
-          <button type="button" class="btn soft btn-ico" data-action="quizHint" ${q.hint >= 2 ? 'disabled' : ''}>${icon('hint')}<span>${Q.hintBtn(q.hint, 2)}</span></button>
+          <button type="button" class="btn soft btn-ico" data-action="quizHint" ${q.hint >= maxHints ? 'disabled' : ''}>${icon('hint')}<span>${Q.hintBtn(q.hint, maxHints)}</span></button>
           <button type="button" class="btn primary btn-ico" data-action="quizReveal">${icon('eye')}<span>${Q.show}</span></button>
         </div>
       ` : `
@@ -765,6 +775,7 @@ const ACTIONS = {
   mode: (d) => { ui.study.mode = d.mode; resetCard(); render(); },
   word: (d) => toggleWord(Number(d.p), Number(d.w)),
   togglePart: (d) => togglePart(Number(d.p)),
+  togglePartHint: (d) => { const p = Number(d.p); const s = ui.study.openPartHints; s.has(p) ? s.delete(p) : s.add(p); render(); },
   toggleAll: () => toggleAll(),
   hint: () => { ui.study.hint = !ui.study.hint; render(); },
   rate: (d) => rateStudy(Number(d.q)),

@@ -369,8 +369,24 @@ body.dark .hero {
   border: 1px solid var(--line);
 }
 .part.open { background: var(--surface); }
-.part-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.part-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .part-tag { font-size: 0.78rem; font-weight: 700; color: var(--muted); }
+.part-actions { display: inline-flex; align-items: center; gap: 4px; }
+.part-hint-btn { display: inline-flex; align-items: center; gap: 4px; color: var(--learning-fg); }
+.part-hint-btn .ico { width: 15px; height: 15px; color: var(--gold); }
+.part-hint-btn.active { background: var(--gold-soft); }
+.part-hint {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--gold-soft);
+  border-inline-start: 3px solid var(--gold);
+  color: var(--learning-fg);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.hint-title { margin-bottom: 4px; font-weight: 700; }
+.hint-list { margin: 4px 0 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
 
 .mishna-text {
   margin: 0;
