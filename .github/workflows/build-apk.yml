@@ -1,0 +1,60 @@
+name: Build Offline Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Copy web app and icons into Android project
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
+          cp index.html manifest.json android/app/src/main/assets/www/
+          cp -r assets android/app/src/main/assets/www/
+          cp assets/icons/icon-192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          # Strip external Google Fonts links in the offline APK build
+          sed -i '/fonts\.googleapis\.com/d; /fonts\.gstatic\.com/d' android/app/src/main/assets/www/index.html
+
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleDebug
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk pirkei-avot-offline.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pirkei-avot-offline-apk
+          path: pirkei-avot-offline.apk
+
+      - name: Publish latest APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: שינון אבות — אפליקציית אנדרואיד אופליין (APK)
+          body: |
+            גרסת אנדרואיד 100% אופליין (ללא הרשאת אינטרנט וללא צורך בדפדפן) — מתאימה למכשירים כשרים וחצי־טאץ'.
+          files: pirkei-avot-offline.apk
+          overwrite_files: true
