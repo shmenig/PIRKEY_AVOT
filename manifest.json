@@ -2,33 +2,18 @@
   "id": "./",
   "name": "שינון מסכת אבות בע\"פ",
   "short_name": "שינון אבות",
-  "description": "שינון מסכת אבות בעל פה: לימוד בחלקים הגיוניים, בחינה עצמית, חזרות מרווחות ודוח התקדמות — גם אופליין",
+  "description": "שינון מסכת אבות בעל פה: לימוד, בחינה עצמית וחזרות מרווחות — גם אופליין",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "dir": "rtl",
   "lang": "he",
-  "background_color": "#f4f1e8",
-  "theme_color": "#14574e",
+  "background_color": "#f6f3ec",
+  "theme_color": "#1f5f56",
   "icons": [
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

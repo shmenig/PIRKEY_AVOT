@@ -1,5 +1,20 @@
-const CACHE = 'pirkei-avot-unified-v6-4';
-const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+/* Service worker: makes the site work offline.
+ * Strategy: network first (always fresh when online), cache as offline fallback.
+ * Bump CACHE when you add/rename files so old caches get cleaned up.
+ */
+const CACHE = 'pirkei-avot-v8';
+const ASSETS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './assets/css/style.css',
+  './assets/js/config.js',
+  './assets/js/i18n/he.js',
+  './assets/js/data/mishnayot.js',
+  './assets/js/app.js',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png'
+];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.all(ASSETS.map((a) => c.add(a).catch(() => {})))));
@@ -12,14 +27,21 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => {
-      const net = fetch(e.request).then((r) => {
-        if (r && r.ok) caches.open(CACHE).then((c) => c.put(e.request, r.clone()));
-        return r;
-      }).catch(() => hit || caches.match('./index.html'));
-      return hit || net;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(req, { ignoreSearch: true }).then((hit) =>
+          hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())
+        )
+      )
   );
 });
