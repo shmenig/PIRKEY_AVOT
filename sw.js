@@ -2,7 +2,7 @@
  * Strategy: network first (always fresh when online), cache as offline fallback.
  * Bump CACHE when you add/rename files so old caches get cleaned up.
  */
-const CACHE = 'pirkei-avot-v10';
+const CACHE = 'pirkei-avot-v11';
 const ASSETS = [
   './',
   './index.html',

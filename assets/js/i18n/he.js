@@ -98,7 +98,8 @@ const STRINGS = Object.freeze({
     sessionDue: 'חזרות להיום',
     sessionReview: 'חיזוק',
     exitSession: 'יציאה',
-    sessionDone: 'כל הכבוד! סיימת את הסבב 🎉'
+    sessionDone: 'כל הכבוד! סיימת את הסבב 🎉',
+    sessionDoneReview: 'סיימת את הסבב · המשנה סומנה לחיזוק מחר'
   }),
 
   quiz: Object.freeze({

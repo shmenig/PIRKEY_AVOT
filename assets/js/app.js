@@ -49,7 +49,7 @@ function formatWhen(days) {
 /* ==================== STATE (localStorage) ==================== */
 function defaultState() {
   const d = CONFIG.DEFAULTS;
-  return { records: {}, log: {}, goal: d.goal, last: { ...d.last }, font: d.font, masteredDays: d.masteredDays };
+  return { records: {}, log: {}, goal: d.goal, last: { ...d.last }, font: d.font, masteredDays: d.masteredDays, quizLevel: 'medium' };
 }
 
 function readJSON(key) {
@@ -244,7 +244,7 @@ const ui = {
     hint: false
   },
   quiz: {
-    level: 'medium',     // 'easy' | 'medium' | 'hard'
+    level: state.quizLevel || 'medium',     // 'easy' | 'medium' | 'hard'
     queue: [],
     idx: 0,
     revealed: false,
@@ -331,14 +331,16 @@ function rateStudy(quality) {
   const st = ui.study;
   const id = st.ids[st.idx];
   if (!id) return;
-  toast(S.toast.saved(formatWhen(applyRating(id, quality))));
+  const days = applyRating(id, quality);
   if (st.idx < st.ids.length - 1) {
+    toast(S.toast.saved(formatWhen(days)));
     stepStudy(1);
   } else if (st.source !== 'chapter') {
-    toast(S.study.sessionDone);
+    toast(quality <= 1 ? S.study.sessionDoneReview : S.study.sessionDone);
     openChapter(BY_ID[id].ch, chapterIds(BY_ID[id].ch).indexOf(id), false);
     setView('home');
   } else {
+    toast(S.toast.saved(formatWhen(days)));
     render();
   }
 }
@@ -467,7 +469,7 @@ function syncThemeUI() {
   const btn = $('themeBtn');
   if (btn) btn.innerHTML = icon(isDark() ? 'sun' : 'moon');
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = getComputedStyle(document.body).getPropertyValue('--header-bg').trim();
+  if (meta) meta.content = getComputedStyle(document.body).getPropertyValue('--bg').trim();
 }
 function toggleDark() {
   document.body.classList.toggle('dark');
@@ -1020,7 +1022,7 @@ const ACTIONS = {
   toggleAll: () => toggleAll(),
   hint: () => { ui.study.hint = !ui.study.hint; render(); },
   rate: (d) => rateStudy(Number(d.q)),
-  quizLevel: (d) => { ui.quiz.level = d.lv; render(); },
+  quizLevel: (d) => { ui.quiz.level = d.lv; state.quizLevel = d.lv; saveState(); render(); },
   quizDue: () => startQuiz(dueIds()),
   quizReview: () => startQuiz(reviewIds()),
   quizRandom: () => startQuiz(shuffle(ALL.map((m) => m.id)).slice(0, ui.quiz.count)),
@@ -1050,9 +1052,9 @@ const CHANGES = {
 };
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-stop]') && !e.target.closest('[data-action]')) return;
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
+  if (el.classList.contains('modal-backdrop') && e.target !== el) return;
   const fn = ACTIONS[el.dataset.action];
   if (fn) fn(el.dataset);
 });
