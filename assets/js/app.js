@@ -235,6 +235,7 @@ const ui = {
   study: {
     source: 'chapter',   // 'chapter' | 'due' | 'review'
     ch: state.last?.ch || '1',
+    chPickerOpen: false,
     ids: [],
     idx: 0,
     mode: 'memorize',    // 'memorize' | 'read'
@@ -284,6 +285,7 @@ function openChapter(ch, idx = 0, go = true) {
   const st = ui.study;
   st.source = 'chapter';
   st.ch = MISHNAYOT_DATA[ch] ? ch : '1';
+  st.chPickerOpen = false;
   st.ids = chapterIds(st.ch);
   st.idx = Math.max(0, Math.min(Number(idx) || 0, st.ids.length - 1));
   resetCard();
@@ -605,7 +607,10 @@ function render() {
     </button>`).join('');
 
   const views = { home: renderHome, study: renderStudy, quiz: renderQuiz, progress: renderProgress };
-  $('app').innerHTML = (views[ui.view] || renderHome)() + renderGuideModal();
+  const app = $('app');
+  app.classList.toggle('has-rate-dock', ui.view === 'study');
+  document.body.classList.toggle('has-rate-dock', ui.view === 'study');
+  app.innerHTML = (views[ui.view] || renderHome)() + renderGuideModal();
 }
 
 function renderHome() {
@@ -704,12 +709,22 @@ function renderStudy() {
   }).join('');
 
   const sessionBar = st.source === 'chapter'
-    ? `<div class="chips">${CHAPTERS.map((ch) => `<button type="button" class="chip${ch === st.ch ? ' on' : ''}" data-action="openChapter" data-ch="${ch}">${CHAPTER_NAMES[ch]}</button>`).join('')}</div>`
+    ? `<div class="chapter-bar">
+        <button type="button" class="ch-toggle-btn${st.chPickerOpen ? ' open' : ''}" data-action="toggleChPicker" aria-expanded="${st.chPickerOpen}">
+          <span>${CHAPTER_NAMES[st.ch]}</span><span class="caret">▾</span>
+        </button>
+        <span class="muted small">${T.position(toHebNumeral(st.idx + 1), toHebNumeral(st.ids.length))} · ${schedule}</span>
+      </div>
+      ${st.chPickerOpen ? `<div class="chips">${CHAPTERS.map((ch) => `<button type="button" class="chip${ch === st.ch ? ' on' : ''}" data-action="openChapter" data-ch="${ch}">${CHAPTER_NAMES[ch]}</button>`).join('')}</div>` : ''}`
     : `<div class="session-bar st-${st.source === 'due' ? 'learning' : 'review'}">
         <strong>${st.source === 'due' ? T.sessionDue : T.sessionReview}</strong>
         <span>${T.position(st.idx + 1, st.ids.length)}</span>
         <button type="button" class="link-btn" data-action="openChapter" data-ch="${m.ch}" data-idx="${chapterIds(m.ch).indexOf(m.id)}">${T.exitSession} ✕</button>
       </div>`;
+
+  const R = S.rating;
+  const dockBtn = (q, cls, label) =>
+    `<button type="button" class="dock-rate ${cls}" data-action="rate" data-q="${q}"><span>${label}</span><small>${formatWhen(previewDays(m.id, q))}</small></button>`;
 
   return `
     ${sessionBar}
@@ -727,7 +742,6 @@ function renderStudy() {
         </div>
         <button type="button" class="nav-step-btn" data-action="step" data-d="1" ${st.idx >= st.ids.length - 1 ? 'disabled' : ''}><span>${T.next}</span><span>←</span></button>
       </div>
-      <div class="muted small center">${T.position(toHebNumeral(st.idx + 1), toHebNumeral(st.ids.length))} · ${schedule}</div>
 
       <div class="segmented" role="group">
         <button type="button" class="${reading ? 'on' : ''}" data-action="mode" data-mode="read">${T.modeRead}</button>
@@ -746,19 +760,18 @@ function renderStudy() {
     </article>
 
     <section class="card">
-      <div class="row-between" style="margin-bottom:10px;">
-        <span class="label" style="margin:0;">${S.rating.title}</span>
-        <button type="button" class="link-btn inline-ico" data-action="openGuide">${icon('help')}<span>${S.guide.btn}</span></button>
-      </div>
-      ${renderRatingButtons(m.id, 'rate')}
-    </section>
-
-    <section class="card">
       <div class="label">${T.map}</div>
       <div class="map">
         ${st.ids.map((id, i) => `<button type="button" class="dot st-${statusOf(id)}${i === st.idx ? ' cur' : ''}" data-action="jump" data-i="${i}" title="${BY_ID[id].title}">${mishnaNum(BY_ID[id])}</button>`).join('')}
       </div>
-    </section>`;
+    </section>
+
+    <div class="rating-dock" role="group" aria-label="${R.title}">
+      ${dockBtn(0, 'bad', R.fail)}
+      ${dockBtn(1, 'review-soft', R.reviewShort)}
+      ${dockBtn(2, 'gold', R.partial)}
+      ${dockBtn(3, 'ok', R.goodShort)}
+    </div>`;
 }
 
 function renderQuiz() {
@@ -1012,6 +1025,7 @@ const ACTIONS = {
   startDue: () => startSession('due', dueIds()),
   openReviewPicker: () => openReviewPicker(),
   openChapter: (d) => openChapter(d.ch, d.idx || 0),
+  toggleChPicker: () => { ui.study.chPickerOpen = !ui.study.chPickerOpen; render(); },
   openMishna: (d) => openMishna(d.id),
   step: (d) => stepStudy(Number(d.d)),
   jump: (d) => { ui.study.idx = Number(d.i); resetCard(); render(); },

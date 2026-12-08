@@ -36,8 +36,10 @@ const STRINGS = Object.freeze({
     title: 'כמה ידעת בעל פה?',
     fail: 'לא ידעתי',
     review: 'צריך חיזוק',
+    reviewShort: 'חיזוק',
     partial: 'חלקית',
-    good: 'יודע היטב ✓'
+    good: 'יודע היטב ✓',
+    goodShort: 'יודע ✓'
   }),
 
   guide: Object.freeze({
