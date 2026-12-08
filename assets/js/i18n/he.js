@@ -167,7 +167,7 @@ const STRINGS = Object.freeze({
     settings: 'הגדרות וגיבוי',
     goal: 'יעד יומי',
     goalOption: (n) => `${n} משניות`,
-    masteredDays: 'חזרה על "כמעט יודע"',
+    masteredDays: 'חזרה על "יודע היטב ✓"',
     masteredOption: (n) => `כל ${n} ימים`,
     fontSize: 'גודל טקסט',
     fontSmaller: 'הקטן טקסט',

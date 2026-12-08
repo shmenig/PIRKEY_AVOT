@@ -21,11 +21,11 @@ const CONFIG = Object.freeze({
   MAX_BUCKET: 6,
   BUCKET_ALMOST: 3,          // bucket >= 3  -> "כמעט יודע"
   BUCKET_MASTERED: 5,        // bucket >= 5  -> "יודע היטב"
-  BUCKET_CUSTOM_INTERVAL: 4, // this bucket uses the user's "masteredDays" setting
+  BUCKET_CUSTOM_INTERVAL: 5, // this bucket ("יודע היטב") uses the user's "masteredDays" setting
 
   DEFAULTS: Object.freeze({
     goal: 5,
-    masteredDays: 14,
+    masteredDays: 30,
     font: 1,
     last: Object.freeze({ ch: '1', id: '1-1' })
   }),
