@@ -136,16 +136,23 @@ function intervalFor(bucket) {
   return b === CONFIG.BUCKET_CUSTOM_INTERVAL ? masteredDays() : CONFIG.INTERVALS[b];
 }
 
-/** Next bucket for a rating: 0 = didn't know, 1 = partially, 2 = knew it. */
+/**
+ * 4-level rating -> next bucket (5 consecutive successes reach mastered):
+ * 0 = לא ידעתי   (reset to 1 + needReview)
+ * 1 = צריך חיזוק (step down 1 + needReview)
+ * 2 = חלקית      (keep / gentle cap at 3, no needReview)
+ * 3 = יודע היטב  (+1 step: 0->1->2->3->4->5 mastered ->6)
+ */
 function nextBucket(bucket, quality) {
   const b = bucket || 0;
-  if (quality === 0) return Math.max(1, (b || 1) - 1);
-  if (quality === 1) return b >= 4 ? 3 : b === 0 ? 1 : b;
-  return b === 0 ? 2 : Math.min(CONFIG.MAX_BUCKET, b + 1);
+  if (quality === 0) return 1;
+  if (quality === 1) return Math.max(1, (b || 1) - 1);
+  if (quality === 2) return b >= 4 ? 3 : b === 0 ? 1 : b;
+  return Math.min(CONFIG.MAX_BUCKET, b + 1);
 }
 
 function previewDays(id, quality) {
-  return quality === 0 ? 1 : intervalFor(nextBucket(getRec(id).bucket, quality));
+  return quality <= 1 ? 1 : intervalFor(nextBucket(getRec(id).bucket, quality));
 }
 
 function logActivity() {
@@ -156,13 +163,14 @@ function applyRating(id, quality) {
   const prev = getRec(id);
   const td = dayIndex();
   const bucket = nextBucket(prev.bucket, quality);
-  const days = quality === 0 ? 1 : intervalFor(bucket);
+  const needReview = quality <= 1;
+  const days = needReview ? 1 : intervalFor(bucket);
   const partMarks = { ...(prev.partMarks || {}) };
-  if (quality === 2 && bucket >= 4) {
+  if (quality === 3 && bucket >= 4) {
     Object.keys(partMarks).forEach((k) => { if (partMarks[k] === 'review') partMarks[k] = 'known'; });
   }
   state.records[id] = {
-    bucket, dueDay: td + days, lastDay: td, needReview: quality === 0,
+    bucket, dueDay: td + days, lastDay: td, needReview,
     attempts: (prev.attempts || 0) + 1, partMarks
   };
   logActivity();
@@ -178,6 +186,8 @@ function dueIds() {
   }).sort((a, b) => getRec(a.id).dueDay - getRec(b.id).dueDay).map((m) => m.id);
 }
 const reviewIds = () => ALL.filter((m) => statusOf(m.id) === 'review').map((m) => m.id);
+const masteredIds = () => ALL.filter((m) => statusOf(m.id) === 'mastered').map((m) => m.id);
+const inProgressIds = () => ALL.filter((m) => { const s = statusOf(m.id); return s === 'learning' || s === 'almost'; }).map((m) => m.id);
 
 function countStatuses(ids) {
   const c = { new: 0, review: 0, learning: 0, almost: 0, mastered: 0 };
@@ -220,6 +230,8 @@ function tokenize(text) {
 /* ==================== UI STATE ==================== */
 const ui = {
   view: 'home',
+  guideOpen: false,
+  progressBucket: null, // null | 'mastered' | 'inProgress' | 'review'
   study: {
     source: 'chapter',   // 'chapter' | 'due' | 'review'
     ch: state.last?.ch || '1',
@@ -231,7 +243,19 @@ const ui = {
     peeked: new Set(),
     hint: false
   },
-  quiz: { queue: [], idx: 0, revealed: false, hint: 0, stats: { good: 0, hard: 0, again: 0, failed: [] }, done: false, count: CONFIG.OPTIONS.quizDefaultCount }
+  quiz: {
+    level: 'medium',     // 'easy' | 'medium' | 'hard'
+    queue: [],
+    idx: 0,
+    revealed: false,
+    openParts: new Set(),
+    peeked: new Set(),
+    peekCount: 0,
+    hint: 0,
+    stats: { good: 0, partial: 0, review: 0, failed: [], results: [] },
+    done: false,
+    count: CONFIG.OPTIONS.quizDefaultCount
+  }
 };
 
 function resetCard() {
@@ -239,6 +263,14 @@ function resetCard() {
   ui.study.openPartHints.clear();
   ui.study.peeked.clear();
   ui.study.hint = false;
+}
+
+function resetQuizCard() {
+  ui.quiz.revealed = false;
+  ui.quiz.openParts.clear();
+  ui.quiz.peeked.clear();
+  ui.quiz.peekCount = 0;
+  ui.quiz.hint = 0;
 }
 
 function setView(v) {
@@ -258,6 +290,12 @@ function openChapter(ch, idx = 0, go = true) {
   if (go) setView('study');
 }
 
+function openMishna(id) {
+  const m = BY_ID[id];
+  if (!m) return;
+  openChapter(m.ch, chapterIds(m.ch).indexOf(m.id));
+}
+
 function startSession(source, ids) {
   if (!ids.length) { toast(source === 'due' ? S.toast.noDue : S.toast.noReview); return; }
   const st = ui.study;
@@ -266,6 +304,12 @@ function startSession(source, ids) {
   st.idx = 0;
   resetCard();
   setView('study');
+}
+
+function openReviewPicker() {
+  if (!reviewIds().length) { toast(S.toast.noReview); return; }
+  ui.progressBucket = 'review';
+  setView('progress');
 }
 
 function continueLast() {
@@ -303,7 +347,6 @@ function toggleWord(pIdx, wIdx) {
   const st = ui.study;
   const key = `${pIdx}:${wIdx}`;
   if (st.openParts.has(pIdx)) {
-    // Clicking a word in an open part hides just that word again
     st.openParts.delete(pIdx);
     const m = BY_ID[st.ids[st.idx]];
     tokenize(partsOf(m)[pIdx]).forEach((_, k) => { if (k !== wIdx) st.peeked.add(`${pIdx}:${k}`); });
@@ -334,20 +377,70 @@ function toggleAll() {
 function startQuiz(ids) {
   const clean = ids.filter((id) => BY_ID[id]);
   if (!clean.length) { toast(S.quiz.pickOne); return; }
-  Object.assign(ui.quiz, { queue: shuffle(clean), idx: 0, revealed: false, hint: 0, stats: { good: 0, hard: 0, again: 0, failed: [] }, done: false });
+  ui.quiz.queue = shuffle(clean);
+  ui.quiz.idx = 0;
+  ui.quiz.done = false;
+  ui.quiz.stats = { good: 0, partial: 0, review: 0, failed: [], results: [] };
+  resetQuizCard();
   render();
   window.scrollTo(0, 0);
+}
+
+function quizToggleWord(pIdx, wIdx) {
+  const q = ui.quiz;
+  const key = `${pIdx}:${wIdx}`;
+  if (q.peeked.has(key)) {
+    q.peeked.delete(key);
+  } else {
+    q.peeked.add(key);
+    q.peekCount++;
+  }
+  render();
+}
+
+function quizTogglePart(pIdx) {
+  const q = ui.quiz;
+  if (q.openParts.has(pIdx)) {
+    q.openParts.delete(pIdx);
+  } else {
+    q.openParts.add(pIdx);
+    q.peekCount++;
+  }
+  const n = partsOf(BY_ID[q.queue[q.idx]]).length;
+  if (q.openParts.size === n) q.revealed = true;
+  render();
+}
+
+function quizRevealNextPart() {
+  const q = ui.quiz;
+  const n = partsOf(BY_ID[q.queue[q.idx]]).length;
+  for (let i = 0; i < n; i++) {
+    if (!q.openParts.has(i)) {
+      q.openParts.add(i);
+      q.peekCount++;
+      break;
+    }
+  }
+  if (q.openParts.size === n) q.revealed = true;
+  render();
 }
 
 function answerQuiz(quality) {
   const q = ui.quiz;
   const id = q.queue[q.idx];
   toast(S.toast.saved(formatWhen(applyRating(id, quality))));
-  if (quality === 0) { q.stats.again++; q.stats.failed.push(id); }
-  else if (quality === 1) q.stats.hard++;
-  else q.stats.good++;
-  if (q.idx < q.queue.length - 1) Object.assign(q, { idx: q.idx + 1, revealed: false, hint: 0 });
-  else q.done = true;
+  const s = q.stats;
+  s.results.push({ id, quality });
+  if (quality <= 1) { s.review++; if (!s.failed.includes(id)) s.failed.push(id); }
+  else if (quality === 2) s.partial++;
+  else s.good++;
+
+  if (q.idx < q.queue.length - 1) {
+    q.idx++;
+    resetQuizCard();
+  } else {
+    q.done = true;
+  }
   render();
   window.scrollTo(0, 0);
 }
@@ -355,6 +448,7 @@ function answerQuiz(quality) {
 function endQuiz() {
   ui.quiz.queue = [];
   ui.quiz.done = false;
+  resetQuizCard();
   render();
 }
 
@@ -441,7 +535,8 @@ const SVG_PATHS = {
   hint: '<path d="M9 18h6m-5 3h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   flame: '<path d="M12 2c.5 3.5-2 5.5-2 8.5a3.5 3.5 0 0 0 7 0c0-2-1-3.5-2-5 2.5 1.5 4 4 4 7a7 7 0 1 1-14 0c0-3.5 2.5-6.5 7-10.5z"/>',
-  shuffle: '<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>'
+  shuffle: '<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 .8c0 1.7-2.5 2-2.5 3.7"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/>'
 };
 function icon(name) {
   return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG_PATHS[name] || ''}</svg>`;
@@ -456,6 +551,49 @@ function progressBar(ids) {
 
 function mishnaNum(m) { return m.hebNum || toHebNumeral(m.num); }
 
+function levelLabel(id) {
+  const r = getRec(id);
+  const cur = Math.min(CONFIG.BUCKET_MASTERED, r.bucket || 0);
+  return S.study.levelOf(cur, CONFIG.BUCKET_MASTERED);
+}
+
+function renderRatingButtons(id, action) {
+  const R = S.rating;
+  const btn = (q, cls, label) =>
+    `<button type="button" class="btn ${cls}" data-action="${action}" data-q="${q}"><span>${label}</span><small>${formatWhen(previewDays(id, q))}</small></button>`;
+  return `
+    <div class="rating-grid">
+      ${btn(0, 'bad', R.fail)}
+      ${btn(1, 'review-soft', R.review)}
+      ${btn(2, 'gold', R.partial)}
+      ${btn(3, 'ok', R.good)}
+    </div>`;
+}
+
+function renderGuideModal() {
+  if (!ui.guideOpen) return '';
+  const G = S.guide;
+  return `
+    <div class="modal-backdrop" data-action="closeGuide" role="dialog" aria-modal="true" aria-label="${G.title}">
+      <div class="modal-card" data-stop="1">
+        <div class="row-between">
+          <h2>${G.title}</h2>
+          <button type="button" class="link-btn" data-action="closeGuide">✕</button>
+        </div>
+        <p class="guide-lead">${G.masteredRule(CONFIG.BUCKET_MASTERED)}</p>
+        <div class="label">${G.stepsTitle}</div>
+        <ul class="guide-list">
+          ${G.steps.map((st) => `<li><span class="pill st-${st.status}">${S.status[st.status]}</span><span>${st.text}</span></li>`).join('')}
+        </ul>
+        <div class="label">${G.buttonsTitle}</div>
+        <ul class="guide-plain">
+          ${G.buttons.map((b) => `<li>${b}</li>`).join('')}
+        </ul>
+        <button type="button" class="btn primary big" data-action="closeGuide">${G.close}</button>
+      </div>
+    </div>`;
+}
+
 /* ==================== VIEWS ==================== */
 function render() {
   const navItems = ['home', 'study', 'quiz', 'progress'];
@@ -465,7 +603,7 @@ function render() {
     </button>`).join('');
 
   const views = { home: renderHome, study: renderStudy, quiz: renderQuiz, progress: renderProgress };
-  $('app').innerHTML = (views[ui.view] || renderHome)();
+  $('app').innerHTML = (views[ui.view] || renderHome)() + renderGuideModal();
 }
 
 function renderHome() {
@@ -476,13 +614,6 @@ function renderHome() {
   const today = state.log[todayKey()] || 0;
   const goal = state.goal || CONFIG.DEFAULTS.goal;
 
-  const statTile = (action, count, title, cls) => `
-    <button type="button" class="tile ${cls}${count ? '' : ' empty'}" data-action="${action}">
-      <span class="tile-num">${count}</span>
-      <span class="tile-title">${title}</span>
-      <span class="tile-sub">${count ? H.startNow : H.nothing}</span>
-    </button>`;
-
   return `
     <section class="card hero">
       <div class="eyebrow">${H.continueEyebrow}</div>
@@ -491,8 +622,16 @@ function renderHome() {
     </section>
 
     <div class="tiles">
-      ${statTile('startDue', due, H.dueTitle, 'tile-due')}
-      ${statTile('startReview', review, H.reviewTitle, 'tile-review')}
+      <button type="button" class="tile tile-due${due ? '' : ' empty'}" data-action="startDue">
+        <span class="tile-num">${due}</span>
+        <span class="tile-title">${H.dueTitle}</span>
+        <span class="tile-sub">${due ? H.startNow : H.nothing}</span>
+      </button>
+      <button type="button" class="tile tile-review${review ? '' : ' empty'}" data-action="openReviewPicker">
+        <span class="tile-num">${review}</span>
+        <span class="tile-title">${H.reviewTitle}</span>
+        <span class="tile-sub">${review ? H.chooseFromList : H.nothing}</span>
+      </button>
     </div>
 
     <section class="card">
@@ -570,20 +709,21 @@ function renderStudy() {
         <button type="button" class="link-btn" data-action="openChapter" data-ch="${m.ch}" data-idx="${chapterIds(m.ch).indexOf(m.id)}">${T.exitSession} ✕</button>
       </div>`;
 
-  const rateBtn = (q, cls, label) =>
-    `<button type="button" class="btn ${cls}" data-action="rate" data-q="${q}"><span>${label}</span><small>${formatWhen(previewDays(m.id, q))}</small></button>`;
-
   return `
     ${sessionBar}
 
     <article class="card mishna-card">
       <div class="mishna-head">
-        <button type="button" class="arrow" data-action="step" data-d="-1" ${st.idx <= 0 ? 'disabled' : ''} aria-label="${T.prev}">→</button>
+        <button type="button" class="nav-step-btn" data-action="step" data-d="-1" ${st.idx <= 0 ? 'disabled' : ''}><span>→</span><span>${T.prev}</span></button>
         <div class="mishna-title">
           <h2>${m.title}</h2>
-          <span class="pill st-${sk}">${S.status[sk]}</span>
+          <div class="status-row">
+            <span class="pill st-${sk}">${S.status[sk]}</span>
+            <span class="level-chip">${levelLabel(m.id)}</span>
+            <button type="button" class="help-btn" data-action="openGuide" aria-label="${S.guide.btn}" title="${S.guide.btn}">${icon('help')}</button>
+          </div>
         </div>
-        <button type="button" class="arrow" data-action="step" data-d="1" ${st.idx >= st.ids.length - 1 ? 'disabled' : ''} aria-label="${T.next}">←</button>
+        <button type="button" class="nav-step-btn" data-action="step" data-d="1" ${st.idx >= st.ids.length - 1 ? 'disabled' : ''}><span>${T.next}</span><span>←</span></button>
       </div>
       <div class="muted small center">${T.position(toHebNumeral(st.idx + 1), toHebNumeral(st.ids.length))} · ${schedule}</div>
 
@@ -592,8 +732,9 @@ function renderStudy() {
         <button type="button" class="${reading ? '' : 'on'}" data-action="mode" data-mode="memorize">${T.modeMemorize}</button>
       </div>
 
+      ${reading ? '' : `<div class="study-tip">${T.tip}</div>`}
+
       <div class="parts">${partsHtml}</div>
-      ${reading ? '' : `<div class="muted small center">${T.tip}</div>`}
       ${st.hint ? `<div class="hint">${m.hint}</div>` : ''}
 
       <div class="row">
@@ -603,12 +744,11 @@ function renderStudy() {
     </article>
 
     <section class="card">
-      <div class="label">${T.rateTitle}</div>
-      <div class="row">
-        ${rateBtn(0, 'bad', T.rateAgain)}
-        ${rateBtn(1, 'gold', T.rateHard)}
-        ${rateBtn(2, 'ok', T.rateGood)}
+      <div class="row-between" style="margin-bottom:10px;">
+        <span class="label" style="margin:0;">${S.rating.title}</span>
+        <button type="button" class="link-btn inline-ico" data-action="openGuide">${icon('help')}<span>${S.guide.btn}</span></button>
       </div>
+      ${renderRatingButtons(m.id, 'rate')}
     </section>
 
     <section class="card">
@@ -624,10 +764,18 @@ function renderQuiz() {
   const Q = S.quiz;
 
   if (!q.queue.length) {
+    const levels = ['easy', 'medium', 'hard'];
     return `
       <section class="card">
         <h2>${Q.title}</h2>
-        <p class="muted">${Q.intro}</p>
+        <p class="muted small" style="margin:0 0 12px;">${Q.intro}</p>
+
+        <div class="label">${Q.levelLabel}</div>
+        <div class="segmented" role="group">
+          ${levels.map((lv) => `<button type="button" class="${q.level === lv ? 'on' : ''}" data-action="quizLevel" data-lv="${lv}">${Q.levels[lv]}</button>`).join('')}
+        </div>
+        <div class="muted small center" style="margin:8px 0 14px;">${Q.levelDesc[q.level]}</div>
+
         <div class="stack">
           <button type="button" class="btn primary" data-action="quizDue">${Q.due(dueIds().length)}</button>
           <button type="button" class="btn gold" data-action="quizReview">${Q.review(reviewIds().length)}</button>
@@ -637,57 +785,122 @@ function renderQuiz() {
             </select>
             <button type="button" class="btn btn-ico" data-action="quizRandom">${icon('shuffle')}<span>${Q.random}</span></button>
           </div>
-          <select data-change="quizChapter">
-            <option value="">${Q.chapterPlaceholder}</option>
-            ${CHAPTERS.map((c) => `<option value="${c}">${CHAPTER_NAMES[c]}</option>`).join('')}
-          </select>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="label">${Q.chaptersTitle}</div>
+        <div class="ch-grid">
+          ${CHAPTERS.map((c) => `<button type="button" class="btn soft" data-action="quizChapterBtn" data-ch="${c}"><span>${CHAPTER_NAMES[c]}</span><small>${chapterIds(c).length} משניות</small></button>`).join('')}
         </div>
       </section>`;
   }
 
   if (q.done) {
     const s = q.stats;
+    const qCls = (qv) => (qv <= 1 ? 'review' : qv === 2 ? 'learning' : 'mastered');
+    const qLbl = (qv) => (qv === 0 ? S.rating.fail : qv === 1 ? S.rating.review : qv === 2 ? S.rating.partial : S.rating.good);
     return `
       <section class="card center">
         <h2>${Q.doneTitle(q.queue.length)}</h2>
         <div class="kpis">
           <div class="kpi st-mastered"><strong>${s.good}</strong><span>${Q.good}</span></div>
-          <div class="kpi st-learning"><strong>${s.hard}</strong><span>${Q.hard}</span></div>
-          <div class="kpi st-review"><strong>${s.again}</strong><span>${Q.again}</span></div>
+          <div class="kpi st-learning"><strong>${s.partial}</strong><span>${Q.partial}</span></div>
+          <div class="kpi st-review"><strong>${s.review}</strong><span>${Q.reviewStat}</span></div>
         </div>
         <div class="stack">
           ${s.failed.length ? `<button type="button" class="btn bad" data-action="drillFailed">${Q.drillFailed(s.failed.length)}</button>` : ''}
           <button type="button" class="btn primary" data-action="quizEnd">${Q.newRound}</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="label">${Q.itemsTitle}</div>
+        <div class="mishna-list">
+          ${s.results.map(({ id, quality }) => `
+            <button type="button" class="mishna-list-item" data-action="openMishna" data-id="${id}">
+              <span><strong>${BY_ID[id].title}</strong></span>
+              <span class="pill st-${qCls(quality)}">${qLbl(quality)}</span>
+            </button>`).join('')}
         </div>
       </section>`;
   }
 
   const m = BY_ID[q.queue[q.idx]];
   const parts = partsOf(m);
+  const multi = parts.length > 1;
   const pHints = Array.isArray(m.partHints) && m.partHints.length === parts.length ? m.partHints : [];
   const maxHints = pHints.length > 1 ? 2 : 1;
-  const rateBtn = (qv, cls, label) =>
-    `<button type="button" class="btn ${cls}" data-action="answer" data-q="${qv}"><span>${label}</span><small>${formatWhen(previewDays(m.id, qv))}</small></button>`;
+  const shownPartsCount = q.revealed ? parts.length : q.openParts.size;
+  const peeksTxt = Q.peeksNote(q.peekCount, q.hint);
+
+  let bodyHtml = '';
+  if (q.revealed) {
+    bodyHtml = `<div class="parts">${parts.map((p, i) => `
+      <div class="part open">
+        ${multi ? `<div class="part-head"><span class="part-tag">${S.study.part(toHebNumeral(i + 1), toHebNumeral(parts.length))}</span></div>` : ''}
+        <p class="mishna-text">${p}</p>
+      </div>`).join('')}</div>`;
+  } else if (q.level === 'easy') {
+    bodyHtml = `
+      <div class="study-tip">${Q.easyTip}</div>
+      <div class="parts">
+        ${parts.map((text, p) => {
+          const open = q.openParts.has(p);
+          const head = multi ? `<div class="part-head"><span class="part-tag">${S.study.part(toHebNumeral(p + 1), toHebNumeral(parts.length))}</span><button type="button" class="link-btn" data-action="quizPart" data-p="${p}">${open ? S.study.hidePart : S.study.showPart}</button></div>` : '';
+          if (open) return `<div class="part open">${head}<p class="mishna-text">${text}</p></div>`;
+          const words = tokenize(text).map((tok, w) => {
+            const show = q.peeked.has(`${p}:${w}`);
+            return `<button type="button" class="w${show ? ' peek shown' : ''}" data-action="quizWord" data-p="${p}" data-w="${w}" aria-label="${show ? tok.word : S.study.hiddenWord}">${show ? tok.word : tok.initial}</button>${tok.punct ? `<span class="punct">${tok.punct}</span>` : ''}`;
+          }).join(' ');
+          return `<div class="part">${head}<div class="words">${words}</div></div>`;
+        }).join('')}
+      </div>`;
+  } else if (q.level === 'medium') {
+    bodyHtml = `
+      <div class="study-tip">${Q.mediumTip}</div>
+      <div class="parts">
+        ${parts.map((text, p) => {
+          const open = q.openParts.has(p);
+          const opening = tokenize(text).slice(0, 2).map((t) => t.word + (t.punct || '')).join(' ');
+          const head = `<div class="part-head">
+            <span class="part-tag">${multi ? S.study.part(toHebNumeral(p + 1), toHebNumeral(parts.length)) : m.title}</span>
+            <button type="button" class="link-btn" data-action="quizPart" data-p="${p}">${open ? S.study.hidePart : S.study.showPart}</button>
+          </div>`;
+          return `<div class="part${open ? ' open' : ''}">${head}${open ? `<p class="mishna-text">${text}</p>` : `<p class="mishna-text opening-preview">${opening} <span class="muted">…</span></p>`}</div>`;
+        }).join('')}
+      </div>`;
+  } else {
+    bodyHtml = `
+      <p class="muted center" style="margin:4px 0 8px;">${Q.sayIt}</p>
+      ${shownPartsCount > 0 ? `<div class="parts">${parts.map((text, p) => q.openParts.has(p) ? `<div class="part open">${multi ? `<div class="part-head"><span class="part-tag">${S.study.part(toHebNumeral(p + 1), toHebNumeral(parts.length))}</span></div>` : ''}<p class="mishna-text">${text}</p></div>` : '').join('')}</div>` : ''}`;
+  }
 
   return `
-    <section class="card">
+    <section class="card mishna-card">
       <div class="row-between">
-        <span class="muted">${Q.question(toHebNumeral(q.idx + 1), toHebNumeral(q.queue.length))}</span>
+        <span class="muted small">${Q.question(toHebNumeral(q.idx + 1), toHebNumeral(q.queue.length))} · <strong>${Q.levels[q.level]}</strong></span>
         <button type="button" class="link-btn" data-action="quizEnd">${Q.end} ✕</button>
       </div>
       <h2 class="center quiz-title">${m.title}</h2>
+
+      ${bodyHtml}
+
+      ${!q.revealed && q.hint >= 1 ? `<div class="hint">${Q.topic(m.hint)}</div>` : ''}
+      ${!q.revealed && q.hint >= 2 && pHints.length > 1 ? `<div class="hint"><div class="hint-title">${Q.partTopics}</div><ul class="hint-list">${pHints.map((h, i) => `<li><strong>${toHebNumeral(i + 1)}:</strong> ${h}</li>`).join('')}</ul></div>` : ''}
+      ${peeksTxt ? `<div class="muted small center">${peeksTxt}</div>` : ''}
+
       ${!q.revealed ? `
-        <p class="muted center">${Q.sayIt}</p>
-        ${q.hint >= 1 ? `<div class="hint">${Q.topic(m.hint)}</div>` : ''}
-        ${q.hint >= 2 && pHints.length > 1 ? `<div class="hint"><div class="hint-title">${Q.partTopics}</div><ul class="hint-list">${pHints.map((h, i) => `<li><strong>${toHebNumeral(i + 1)}:</strong> ${h}</li>`).join('')}</ul></div>` : ''}
-        <div class="row">
-          <button type="button" class="btn soft btn-ico" data-action="quizHint" ${q.hint >= maxHints ? 'disabled' : ''}>${icon('hint')}<span>${Q.hintBtn(q.hint, maxHints)}</span></button>
-          <button type="button" class="btn primary btn-ico" data-action="quizReveal">${icon('eye')}<span>${Q.show}</span></button>
+        <div class="stack">
+          <div class="row">
+            <button type="button" class="btn soft btn-ico" data-action="quizHint" ${q.hint >= maxHints ? 'disabled' : ''}>${icon('hint')}<span>${Q.hintBtn(q.hint, maxHints)}</span></button>
+            ${multi && shownPartsCount < parts.length ? `<button type="button" class="btn soft" data-action="quizNextPart">${Q.revealNextPart(shownPartsCount + 1, parts.length)}</button>` : ''}
+          </div>
+          <button type="button" class="btn primary btn-ico" data-action="quizReveal">${icon('eye')}<span>${Q.showAll}</span></button>
         </div>
       ` : `
-        <div class="parts">${parts.map((p) => `<div class="part open"><p class="mishna-text">${p}</p></div>`).join('')}</div>
         <div class="label">${Q.howWell}</div>
-        <div class="row">${rateBtn(0, 'bad', Q.again)}${rateBtn(1, 'gold', Q.hard)}${rateBtn(2, 'ok', Q.good)}</div>
+        ${renderRatingButtons(m.id, 'answer')}
       `}
     </section>`;
 }
@@ -703,14 +916,41 @@ function renderProgress() {
   });
   const maxDay = Math.max(1, ...days.map((d) => d.val));
 
+  const bucketIds = ui.progressBucket === 'mastered' ? masteredIds()
+    : ui.progressBucket === 'inProgress' ? inProgressIds()
+    : ui.progressBucket === 'review' ? reviewIds() : [];
+
   return `
     <section class="card">
-      <h2>${P.title}</h2>
-      <div class="kpis">
-        <div class="kpi st-mastered"><strong>${c.mastered}</strong><span>${P.mastered}</span></div>
-        <div class="kpi st-almost"><strong>${c.almost + c.learning}</strong><span>${P.inProgress}</span></div>
-        <button type="button" class="kpi st-review" data-action="startReview"><strong>${c.review}</strong><span>${P.review}</span></button>
+      <div class="row-between" style="margin-bottom:10px;">
+        <h2 style="margin:0;">${P.title}</h2>
+        <button type="button" class="link-btn inline-ico" data-action="openGuide">${icon('help')}<span>${S.guide.btn}</span></button>
       </div>
+      <div class="kpis">
+        <button type="button" class="kpi st-mastered${ui.progressBucket === 'mastered' ? ' selected' : ''}" data-action="toggleBucket" data-b="mastered"><strong>${c.mastered}</strong><span>${P.mastered}</span></button>
+        <button type="button" class="kpi st-almost${ui.progressBucket === 'inProgress' ? ' selected' : ''}" data-action="toggleBucket" data-b="inProgress"><strong>${c.almost + c.learning}</strong><span>${P.inProgress}</span></button>
+        <button type="button" class="kpi st-review${ui.progressBucket === 'review' ? ' selected' : ''}" data-action="toggleBucket" data-b="review"><strong>${c.review}</strong><span>${P.review}</span></button>
+      </div>
+      <div class="muted small center" style="margin-bottom:8px;">${P.tapHint}</div>
+
+      ${ui.progressBucket ? `
+        <div class="bucket-panel">
+          <div class="row-between" style="margin-bottom:8px;">
+            <strong>${P.listTitles[ui.progressBucket]} (${bucketIds.length})</strong>
+            <button type="button" class="link-btn" data-action="toggleBucket" data-b="${ui.progressBucket}">${P.closeList} ✕</button>
+          </div>
+          ${bucketIds.length ? `
+            <div class="mishna-list">
+              ${bucketIds.map((id) => `
+                <button type="button" class="mishna-list-item" data-action="openMishna" data-id="${id}">
+                  <span class="mishna-list-main"><strong>${BY_ID[id].title}</strong><small class="muted">${levelLabel(id)}</small></span>
+                  <span class="link-text">${P.practiceBtn}</span>
+                </button>`).join('')}
+            </div>
+          ` : `<p class="muted small" style="margin:4px 0 0;">${P.listEmpty}</p>`}
+        </div>
+      ` : ''}
+
       ${progressBar(allIds)}
       <div class="legend">
         ${['mastered', 'almost', 'learning', 'review', 'new'].map((k) => `<span class="lg lg-${k}">${S.status[k]} (${c[k]})</span>`).join('')}
@@ -768,8 +1008,9 @@ const ACTIONS = {
   view: (d) => setView(d.v),
   continue: () => continueLast(),
   startDue: () => startSession('due', dueIds()),
-  startReview: () => startSession('review', reviewIds()),
+  openReviewPicker: () => openReviewPicker(),
   openChapter: (d) => openChapter(d.ch, d.idx || 0),
+  openMishna: (d) => openMishna(d.id),
   step: (d) => stepStudy(Number(d.d)),
   jump: (d) => { ui.study.idx = Number(d.i); resetCard(); render(); },
   mode: (d) => { ui.study.mode = d.mode; resetCard(); render(); },
@@ -779,14 +1020,22 @@ const ACTIONS = {
   toggleAll: () => toggleAll(),
   hint: () => { ui.study.hint = !ui.study.hint; render(); },
   rate: (d) => rateStudy(Number(d.q)),
+  quizLevel: (d) => { ui.quiz.level = d.lv; render(); },
   quizDue: () => startQuiz(dueIds()),
   quizReview: () => startQuiz(reviewIds()),
   quizRandom: () => startQuiz(shuffle(ALL.map((m) => m.id)).slice(0, ui.quiz.count)),
+  quizChapterBtn: (d) => startQuiz(chapterIds(d.ch)),
+  quizWord: (d) => quizToggleWord(Number(d.p), Number(d.w)),
+  quizPart: (d) => quizTogglePart(Number(d.p)),
+  quizNextPart: () => quizRevealNextPart(),
   quizHint: () => { ui.quiz.hint++; render(); },
   quizReveal: () => { ui.quiz.revealed = true; render(); },
   answer: (d) => answerQuiz(Number(d.q)),
   quizEnd: () => endQuiz(),
   drillFailed: () => { const ids = [...ui.quiz.stats.failed]; endQuiz(); startSession('review', ids); },
+  toggleBucket: (d) => { ui.progressBucket = ui.progressBucket === d.b ? null : d.b; render(); },
+  openGuide: () => { ui.guideOpen = true; render(); },
+  closeGuide: () => { ui.guideOpen = false; render(); },
   font: (d) => changeFont(Number(d.d)),
   dark: () => toggleDark(),
   export: () => exportBackup(),
@@ -796,12 +1045,12 @@ const ACTIONS = {
 
 const CHANGES = {
   quizCount: (v) => { ui.quiz.count = Number(v); },
-  quizChapter: (v) => { if (v) startQuiz(chapterIds(v)); },
   goal: (v) => { state.goal = Number(v); saveState(); toast(S.toast.goalUpdated); },
   masteredDays: (v) => { state.masteredDays = Number(v); saveState(); toast(S.toast.masteredUpdated(v)); }
 };
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-stop]') && !e.target.closest('[data-action]')) return;
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
   const fn = ACTIONS[el.dataset.action];
@@ -825,15 +1074,16 @@ $('app').addEventListener('touchstart', (e) => {
   touchY = e.changedTouches[0].screenY;
 }, { passive: true });
 $('app').addEventListener('touchend', (e) => {
-  if (ui.view !== 'study' || e.target.closest('.chips')) return;
+  if (ui.view !== 'study' || ui.guideOpen || e.target.closest('.chips')) return;
   const dx = e.changedTouches[0].screenX - touchX;
   const dy = e.changedTouches[0].screenY - touchY;
   if (Math.abs(dx) > CONFIG.UI.swipeMinPx && Math.abs(dx) > Math.abs(dy) * 1.5) stepStudy(dx > 0 ? 1 : -1);
 }, { passive: true });
 
-/* Keyboard arrows on desktop (RTL: left = next) */
+/* Keyboard arrows on desktop (RTL: left = next) + Escape closes guide */
 document.addEventListener('keydown', (e) => {
-  if (ui.view !== 'study' || e.target.closest('input, select, textarea')) return;
+  if (e.key === 'Escape' && ui.guideOpen) { ui.guideOpen = false; render(); return; }
+  if (ui.view !== 'study' || ui.guideOpen || e.target.closest('input, select, textarea')) return;
   if (e.key === 'ArrowLeft') stepStudy(1);
   else if (e.key === 'ArrowRight') stepStudy(-1);
 });
