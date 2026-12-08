@@ -12,6 +12,9 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700;900&family=Heebo:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="assets/css/style.css" />
 </head>
 <body>
@@ -21,7 +24,7 @@
         <span class="brand-badge" aria-hidden="true">א</span>
         <h1 data-i18n="appTitle"></h1>
       </div>
-      <button type="button" class="icon-btn on-dark" data-action="dark" data-i18n-label="darkMode">🌙</button>
+      <button type="button" class="icon-btn" id="themeBtn" data-action="dark" data-i18n-label="darkMode"></button>
     </div>
   </header>
 

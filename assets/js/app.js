@@ -367,11 +367,16 @@ function changeFont(dir) {
   saveState();
 }
 function isDark() { return document.body.classList.contains('dark'); }
+function syncThemeUI() {
+  const btn = $('themeBtn');
+  if (btn) btn.innerHTML = icon(isDark() ? 'sun' : 'moon');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = getComputedStyle(document.body).getPropertyValue('--header-bg').trim();
+}
 function toggleDark() {
   document.body.classList.toggle('dark');
   try { localStorage.setItem(CONFIG.STORAGE.DARK, isDark() ? '1' : '0'); } catch (e) { /* ignore */ }
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = getComputedStyle(document.body).getPropertyValue('--header-bg').trim();
+  syncThemeUI();
   if (ui.view === 'progress') render();
 }
 
@@ -424,6 +429,22 @@ function toast(msg) {
 }
 
 /* ==================== RENDER HELPERS ==================== */
+const SVG_PATHS = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/>',
+  study: '<path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H10a2 2 0 0 1 2 2v16a2 2 0 0 0-2-2H4.5A2.5 2.5 0 0 1 2 16.5z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H14a2 2 0 0 0-2 2v16a2 2 0 0 1 2-2h5.5a2.5 2.5 0 0 0 2.5-2.5z"/>',
+  quiz: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+  progress: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/>',
+  hint: '<path d="M9 18h6m-5 3h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  flame: '<path d="M12 2c.5 3.5-2 5.5-2 8.5a3.5 3.5 0 0 0 7 0c0-2-1-3.5-2-5 2.5 1.5 4 4 4 7a7 7 0 1 1-14 0c0-3.5 2.5-6.5 7-10.5z"/>',
+  shuffle: '<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>'
+};
+function icon(name) {
+  return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG_PATHS[name] || ''}</svg>`;
+}
+
 function progressBar(ids) {
   const c = countStatuses(ids);
   const n = ids.length || 1;
@@ -435,10 +456,10 @@ function mishnaNum(m) { return m.hebNum || toHebNumeral(m.num); }
 
 /* ==================== VIEWS ==================== */
 function render() {
-  const navItems = [['home', '🏠'], ['study', '📖'], ['quiz', '🎯'], ['progress', '📊']];
-  $('bottomNav').innerHTML = navItems.map(([k, ico]) =>
+  const navItems = ['home', 'study', 'quiz', 'progress'];
+  $('bottomNav').innerHTML = navItems.map((k) =>
     `<button type="button" class="${ui.view === k ? 'active' : ''}" data-action="view" data-v="${k}" ${ui.view === k ? 'aria-current="page"' : ''}>
-      <span class="nav-ico">${ico}</span><span>${S.nav[k]}</span>
+      <span class="nav-ico">${icon(k)}</span><span>${S.nav[k]}</span>
     </button>`).join('');
 
   const views = { home: renderHome, study: renderStudy, quiz: renderQuiz, progress: renderProgress };
@@ -473,7 +494,7 @@ function renderHome() {
     </div>
 
     <section class="card">
-      <div class="row-between"><strong>🎯 ${H.goal(today, goal)}</strong><span class="muted">${H.streak(streak())}</span></div>
+      <div class="row-between"><strong class="inline-ico">${icon('quiz')}${H.goal(today, goal)}</strong><span class="streak-pill">${icon('flame')}${H.streak(streak())}</span></div>
       <div class="bar"><i class="bar-mastered" style="width:${Math.min(100, (today / goal) * 100)}%"></i></div>
     </section>
 
@@ -564,11 +585,11 @@ function renderStudy() {
 
       <div class="parts">${partsHtml}</div>
       ${reading ? '' : `<div class="muted small center">${T.tip}</div>`}
-      ${st.hint ? `<div class="hint">💡 ${m.hint}</div>` : ''}
+      ${st.hint ? `<div class="hint">${m.hint}</div>` : ''}
 
       <div class="row">
-        <button type="button" class="btn soft" data-action="hint">${T.hint}</button>
-        ${reading ? '' : `<button type="button" class="btn soft" data-action="toggleAll">${allOpen ? T.hideAll : T.showAll}</button>`}
+        <button type="button" class="btn soft btn-ico" data-action="hint">${icon('hint')}<span>${T.hint}</span></button>
+        ${reading ? '' : `<button type="button" class="btn soft btn-ico" data-action="toggleAll">${icon('eye')}<span>${allOpen ? T.hideAll : T.showAll}</span></button>`}
       </div>
     </article>
 
@@ -605,7 +626,7 @@ function renderQuiz() {
             <select data-change="quizCount" aria-label="${Q.random}">
               ${CONFIG.OPTIONS.quizCounts.map((n) => `<option value="${n}" ${n === q.count ? 'selected' : ''}>${Q.countOption(n)}</option>`).join('')}
             </select>
-            <button type="button" class="btn" data-action="quizRandom">🎲 ${Q.random}</button>
+            <button type="button" class="btn btn-ico" data-action="quizRandom">${icon('shuffle')}<span>${Q.random}</span></button>
           </div>
           <select data-change="quizChapter">
             <option value="">${Q.chapterPlaceholder}</option>
@@ -647,11 +668,11 @@ function renderQuiz() {
       <h2 class="center quiz-title">${m.title}</h2>
       ${!q.revealed ? `
         <p class="muted center">${Q.sayIt}</p>
-        ${q.hint >= 1 ? `<div class="hint">💡 ${Q.topic(m.hint)}</div>` : ''}
-        ${q.hint >= 2 ? `<div class="hint">✨ ${Q.openings(openings)}</div>` : ''}
+        ${q.hint >= 1 ? `<div class="hint">${Q.topic(m.hint)}</div>` : ''}
+        ${q.hint >= 2 ? `<div class="hint">${Q.openings(openings)}</div>` : ''}
         <div class="row">
-          <button type="button" class="btn soft" data-action="quizHint" ${q.hint >= 2 ? 'disabled' : ''}>${Q.hintBtn(q.hint, 2)}</button>
-          <button type="button" class="btn primary" data-action="quizReveal">${Q.show}</button>
+          <button type="button" class="btn soft btn-ico" data-action="quizHint" ${q.hint >= 2 ? 'disabled' : ''}>${icon('hint')}<span>${Q.hintBtn(q.hint, 2)}</span></button>
+          <button type="button" class="btn primary btn-ico" data-action="quizReveal">${icon('eye')}<span>${Q.show}</span></button>
         </div>
       ` : `
         <div class="parts">${parts.map((p) => `<div class="part open"><p class="mishna-text">${p}</p></div>`).join('')}</div>
@@ -817,6 +838,7 @@ function init() {
   if (darkPref === '1' || (darkPref === null && window.matchMedia?.('(prefers-color-scheme: dark)').matches)) {
     document.body.classList.add('dark');
   }
+  syncThemeUI();
 
   render();
 
