@@ -1,0 +1,3 @@
+*.apk
+android/app/build/
+android/.gradle/

@@ -2,7 +2,7 @@
 'use strict';
 
 const CONFIG = Object.freeze({
-  APP_VERSION: '8.0.0',
+  APP_VERSION: '14.0',
 
   // localStorage keys. Do NOT rename STATE/DARK, or users will lose saved progress.
   STORAGE: Object.freeze({
@@ -32,7 +32,7 @@ const CONFIG = Object.freeze({
 
   LIMITS: Object.freeze({
     fontMin: 0.85,
-    fontMax: 1.45,
+    fontMax: 1.25,
     fontStep: 0.1,
     masteredDaysMin: 1,
     masteredDaysMax: 60

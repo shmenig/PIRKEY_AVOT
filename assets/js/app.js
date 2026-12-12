@@ -232,6 +232,9 @@ const ui = {
   view: 'home',
   guideOpen: false,
   progressBucket: null, // null | 'mastered' | 'inProgress' | 'review'
+  updateReady: false,
+  swReg: null,
+  installPrompt: null,
   study: {
     source: 'chapter',   // 'chapter' | 'due' | 'review'
     ch: state.last?.ch || '1',
@@ -302,6 +305,7 @@ function startSession(source, ids) {
   if (!ids.length) { toast(source === 'due' ? S.toast.noDue : S.toast.noReview); return; }
   const st = ui.study;
   st.source = source;
+  st.mode = 'memorize';
   st.ids = ids;
   st.idx = 0;
   resetCard();
@@ -342,7 +346,7 @@ function rateStudy(quality) {
     openChapter(BY_ID[id].ch, chapterIds(BY_ID[id].ch).indexOf(id), false);
     setView('home');
   } else {
-    toast(S.toast.saved(formatWhen(days)));
+    toast(S.study.chapterDone(CHAPTER_NAMES[st.ch] || ''));
     render();
   }
 }
@@ -465,11 +469,15 @@ function changeFont(dir) {
   state.font = Math.min(fontMax, Math.max(fontMin, +((state.font || 1) + dir * fontStep).toFixed(2)));
   applyFont();
   saveState();
+  render();
 }
 function isDark() { return document.body.classList.contains('dark'); }
 function syncThemeUI() {
   const btn = $('themeBtn');
-  if (btn) btn.innerHTML = icon(isDark() ? 'sun' : 'moon');
+  if (btn) {
+    btn.innerHTML = icon(isDark() ? 'sun' : 'moon');
+    btn.setAttribute('aria-label', isDark() ? S.lightMode : S.darkMode);
+  }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = getComputedStyle(document.body).getPropertyValue('--bg').trim();
 }
@@ -561,10 +569,19 @@ function levelLabel(id) {
   return S.study.levelOf(cur, CONFIG.BUCKET_MASTERED);
 }
 
+function previewSub(id, q) {
+  const when = formatWhen(previewDays(id, q));
+  if (q === 3) {
+    const nxt = nextBucket(getRec(id).bucket, 3);
+    if (nxt <= CONFIG.BUCKET_MASTERED) return `${nxt}/${CONFIG.BUCKET_MASTERED} · ${when}`;
+  }
+  return when;
+}
+
 function renderRatingButtons(id, action) {
   const R = S.rating;
   const btn = (q, cls, label) =>
-    `<button type="button" class="btn ${cls}" data-action="${action}" data-q="${q}"><span>${label}</span><small>${formatWhen(previewDays(id, q))}</small></button>`;
+    `<button type="button" class="btn ${cls}" data-action="${action}" data-q="${q}"><span>${label}</span><small>${previewSub(id, q)}</small></button>`;
   return `
     <div class="rating-grid">
       ${btn(0, 'bad', R.fail)}
@@ -724,7 +741,12 @@ function renderStudy() {
 
   const R = S.rating;
   const dockBtn = (q, cls, label) =>
-    `<button type="button" class="dock-rate ${cls}" data-action="rate" data-q="${q}"><span>${label}</span><small>${formatWhen(previewDays(m.id, q))}</small></button>`;
+    `<button type="button" class="dock-rate ${cls}" data-action="rate" data-q="${q}"><span>${label}</span><small>${previewSub(m.id, q)}</small></button>`;
+
+  const isSession = st.source !== 'chapter';
+  const nextChIdx = CHAPTERS.indexOf(st.ch) + 1;
+  const nextCh = (!isSession && st.idx === st.ids.length - 1 && nextChIdx < CHAPTERS.length) ? CHAPTERS[nextChIdx] : null;
+  const dotLabel = (id) => (isSession ? `${toHebNumeral(Number(BY_ID[id].ch)).replace("'", '')}:${mishnaNum(BY_ID[id])}` : mishnaNum(BY_ID[id]));
 
   return `
     ${sessionBar}
@@ -757,12 +779,14 @@ function renderStudy() {
         <button type="button" class="btn soft btn-ico" data-action="hint">${icon('hint')}<span>${T.hint}</span></button>
         ${reading ? '' : `<button type="button" class="btn soft btn-ico" data-action="toggleAll">${icon('eye')}<span>${allOpen ? T.hideAll : T.showAll}</span></button>`}
       </div>
+
+      ${nextCh ? `<button type="button" class="btn primary" data-action="openChapter" data-ch="${nextCh}">${T.nextChapterBtn(CHAPTER_NAMES[nextCh])}</button>` : ''}
     </article>
 
     <section class="card">
-      <div class="label">${T.map}</div>
+      <div class="label">${isSession ? T.sessionMap : T.map}</div>
       <div class="map">
-        ${st.ids.map((id, i) => `<button type="button" class="dot st-${statusOf(id)}${i === st.idx ? ' cur' : ''}" data-action="jump" data-i="${i}" title="${BY_ID[id].title}">${mishnaNum(BY_ID[id])}</button>`).join('')}
+        ${st.ids.map((id, i) => `<button type="button" class="dot${isSession ? ' dot-wide' : ''} st-${statusOf(id)}${i === st.idx ? ' cur' : ''}" data-action="jump" data-i="${i}" title="${BY_ID[id].title}">${dotLabel(id)}</button>`).join('')}
       </div>
     </section>
 
@@ -1003,8 +1027,8 @@ function renderProgress() {
       </label>
       <div class="row-between"><span>${P.fontSize}</span>
         <span class="row tight">
-          <button type="button" class="icon-btn" data-action="font" data-d="-1" aria-label="${P.fontSmaller}">א-</button>
-          <button type="button" class="icon-btn" data-action="font" data-d="1" aria-label="${P.fontBigger}">א+</button>
+          <button type="button" class="icon-btn" data-action="font" data-d="-1" ${(state.font || 1) <= CONFIG.LIMITS.fontMin ? 'disabled' : ''} aria-label="${P.fontSmaller}">א-</button>
+          <button type="button" class="icon-btn" data-action="font" data-d="1" ${(state.font || 1) >= CONFIG.LIMITS.fontMax ? 'disabled' : ''} aria-label="${P.fontBigger}">א+</button>
         </span>
       </div>
       <div class="row-between"><span>${P.darkMode}</span>
@@ -1015,6 +1039,17 @@ function renderProgress() {
         <button type="button" class="btn" data-action="import">${P.importBtn}</button>
       </div>
       <button type="button" class="btn bad-outline" data-action="reset">${P.resetBtn}</button>
+    </section>
+
+    <section class="card settings">
+      <div class="row-between">
+        <h2>${P.appTitle}</h2>
+        <span class="level-chip">${P.versionLabel(CONFIG.APP_VERSION)}</span>
+      </div>
+      ${ui.updateReady ? `<button type="button" class="btn primary" data-action="applyUpdate">${P.updateReady}</button>` : ''}
+      ${'serviceWorker' in navigator && location.protocol.startsWith('http') ? `<button type="button" class="btn soft" data-action="checkUpdate">${P.checkUpdateBtn}</button>` : ''}
+      ${ui.installPrompt ? `<button type="button" class="btn primary" data-action="installPwa">${P.installAndroidBtn}</button>` : ''}
+      ${isIosBrowser() ? `<div class="ios-box"><strong>${P.iosTitle}</strong><p class="muted small" style="margin:4px 0 0;">${P.iosSteps}</p></div>` : ''}
     </section>`;
 }
 
@@ -1056,8 +1091,40 @@ const ACTIONS = {
   dark: () => toggleDark(),
   export: () => exportBackup(),
   import: () => $('importFile').click(),
-  reset: () => resetProgress()
+  reset: () => resetProgress(),
+  checkUpdate: () => checkAppUpdate(),
+  applyUpdate: () => applyAppUpdate(),
+  installPwa: () => triggerInstallPwa()
 };
+
+function isIosBrowser() {
+  const ua = navigator.userAgent || '';
+  const isIos = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone;
+  return isIos && !standalone;
+}
+
+function checkAppUpdate() {
+  if (!ui.swReg) { toast(S.progress.upToDate); return; }
+  ui.swReg.update().then(() => {
+    if (ui.swReg.waiting) { ui.updateReady = true; render(); }
+    else toast(S.progress.upToDate);
+  }).catch(() => toast(S.progress.upToDate));
+}
+
+function applyAppUpdate() {
+  if (ui.swReg?.waiting) {
+    ui.swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
+  } else {
+    location.reload();
+  }
+}
+
+function triggerInstallPwa() {
+  if (!ui.installPrompt) return;
+  ui.installPrompt.prompt();
+  ui.installPrompt.userChoice.finally(() => { ui.installPrompt = null; render(); });
+}
 
 const CHANGES = {
   quizCount: (v) => { ui.quiz.count = Number(v); },
@@ -1119,8 +1186,34 @@ function init() {
 
   render();
 
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    ui.installPrompt = e;
+    if (ui.view === 'progress') render();
+  });
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        ui.swReg = reg;
+        if (reg.waiting) { ui.updateReady = true; render(); }
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              ui.updateReady = true;
+              render();
+              toast(S.progress.updateReady);
+            }
+          });
+        });
+      }).catch(() => {});
+    });
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!refreshing) { refreshing = true; location.reload(); }
+    });
   }
   navigator.storage?.persist?.().catch(() => {});
 }

@@ -10,13 +10,28 @@ android {
         applicationId 'com.shmenig.pirkeiavot'
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode(project.hasProperty('vCode') ? vCode.toInteger() : 100)
+        versionName(project.hasProperty('vName') ? vName : '1.14')
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = file('pirkei-avot-release.jks')
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv('KEYSTORE_PASS') ?: 'pirkeiavot2026'
+                keyAlias System.getenv('KEY_ALIAS') ?: 'pirkeiavot'
+                keyPassword System.getenv('KEY_PASS') ?: 'pirkeiavot2026'
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (file('pirkei-avot-release.jks').exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

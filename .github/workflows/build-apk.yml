@@ -26,6 +26,25 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Ensure persistent release keystore (enables in-place upgrades)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          KS="android/app/pirkei-avot-release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+          elif [ ! -f "$KS" ]; then
+            keytool -genkeypair -v -keystore "$KS" -alias pirkeiavot \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass pirkeiavot2026 -keypass pirkeiavot2026 \
+              -dname "CN=Pirkei Avot, O=Shmenig, C=IL"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add "$KS"
+            git commit -m "Store persistent APK signing keystore for in-place upgrades [skip ci]"
+            git push
+          fi
+
       - name: Copy web app and icons into Android project
         run: |
           mkdir -p android/app/src/main/assets/www
@@ -36,12 +55,15 @@ jobs:
           # Strip external Google Fonts links in the offline APK build
           sed -i '/fonts\.googleapis\.com/d; /fonts\.gstatic\.com/d' android/app/src/main/assets/www/index.html
 
-      - name: Build APK
+      - name: Build signed Release APK
         working-directory: android
-        run: gradle assembleDebug
+        run: |
+          VCODE=$((100 + GITHUB_RUN_NUMBER))
+          VNAME="1.${GITHUB_RUN_NUMBER}"
+          gradle assembleRelease -PvCode=$VCODE -PvName=$VNAME
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk pirkei-avot-offline.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk pirkei-avot-offline.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -55,6 +77,7 @@ jobs:
           tag_name: latest-apk
           name: שינון אבות — אפליקציית אנדרואיד אופליין (APK)
           body: |
-            גרסת אנדרואיד 100% אופליין (ללא הרשאת אינטרנט וללא צורך בדפדפן) — מתאימה למכשירים כשרים וחצי־טאץ'.
+            גרסת אנדרואיד 100% אופליין חתומה (Release APK, ללא הרשאת אינטרנט וללא צורך בדפדפן) — מתאימה למכשירים כשרים, חצי־טאץ' ואנדרואיד מסונן.
+            תומכת בשדרוג גרסה ישיר בלי למחוק את האפליקציה ובלי לאבד התקדמות (החל מגרסה חתומה זו ואילך).
           files: pirkei-avot-offline.apk
           overwrite_files: true

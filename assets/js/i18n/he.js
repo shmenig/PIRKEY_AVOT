@@ -4,6 +4,7 @@
 const STRINGS = Object.freeze({
   appTitle: 'שינון מסכת אבות בע"פ',
   darkMode: 'מצב לילה',
+  lightMode: 'מצב יום',
 
   nav: Object.freeze({
     home: 'ראשי',
@@ -35,10 +36,10 @@ const STRINGS = Object.freeze({
   rating: Object.freeze({
     title: 'כמה ידעת בעל פה?',
     fail: 'לא ידעתי',
-    review: 'צריך חיזוק',
+    review: 'חיזוק',
     reviewShort: 'חיזוק',
     partial: 'חלקית',
-    good: 'יודע היטב ✓',
+    good: 'יודע ✓',
     goodShort: 'יודע ✓'
   }),
 
@@ -46,20 +47,20 @@ const STRINGS = Object.freeze({
     btn: 'איך זה עובד?',
     title: 'איך נקבעת דרגת השליטה?',
     close: 'הבנתי',
-    masteredRule: (n) => `משנה הופכת ל"יודע היטב ✓" אחרי ${n} הצלחות מצטברות על "יודע היטב ✓", כל עוד היא לא מסומנת כ"דורש חיזוק".`,
-    stepsTitle: 'מסלול ההתקדמות (5 שלבים):',
+    masteredRule: (n) => `משנה הופכת ל"יודע היטב ✓" אחרי ${n} הצלחות מצטברות על "יודע ✓", כל עוד היא לא מסומנת כ"דורש חיזוק".`,
+    stepsTitle: 'איך מתקדמים ל־5/5?',
     steps: Object.freeze([
-      { status: 'review', text: 'דורש חיזוק — סומן "לא ידעתי" או "צריך חיזוק" (חזרה מחר).' },
+      { status: 'review', text: 'דורש חיזוק — סומן "לא ידעתי" או "חיזוק" (חזרה מחר).' },
       { status: 'learning', text: 'בתהליך — 1 עד 2 הצלחות (חזרה כל 1–3 ימים).' },
       { status: 'almost', text: 'כמעט יודע — 3 עד 4 הצלחות (חזרה כל 7–14 ימים).' },
-      { status: 'mastered', text: 'יודע היטב ✓ — 5 הצלחות ומעלה (חזרה כל 30–60 ימים).' }
+      { status: 'mastered', text: 'יודע היטב ✓ — 5 הצלחות ומעלה (חזרה לפי ההגדרה שלך).' }
     ]),
     buttonsTitle: 'מה עושה כל כפתור דירוג?',
     buttons: Object.freeze([
       'לא ידעתי — מאפס לדרגה 1 ומעביר ל"דורש חיזוק".',
-      'צריך חיזוק — מוריד דרגה אחת ומעביר ל"דורש חיזוק" (בלי לאפס הכול).',
+      'חיזוק — מוריד דרגה אחת ומעביר ל"דורש חיזוק" (בלי לאפס הכול).',
       'חלקית — שומר על הקצב הנוכחי בלי להכניס ל"דורש חיזוק".',
-      'יודע היטב ✓ — מעלה שלב אחד ומקדם לכיוון 5/5.'
+      'יודע ✓ — מעלה שלב אחד (1/5 → 2/5 → ... → 5/5 יודע היטב ✓).'
     ])
   }),
 
@@ -72,7 +73,7 @@ const STRINGS = Object.freeze({
     chooseFromList: 'בחר מהרשימה ←',
     nothing: 'אין כרגע ✓',
     goal: (done, goal) => `יעד יומי: ${done} מתוך ${goal}`,
-    streak: (n) => `${n} ימים ברצף`,
+    streak: (n) => (n === 1 ? 'יום אחד ברצף' : `${n} ימים ברצף`),
     chapters: 'לימוד לפי פרקים',
     masteredOf: (m, t) => `${m} / ${t} יודע היטב`
   }),
@@ -97,6 +98,9 @@ const STRINGS = Object.freeze({
     tip: 'לחיצה על אות חושפת את המילה',
     hiddenWord: 'מילה מוסתרת',
     map: 'מפת הפרק',
+    sessionMap: 'מפת הסבב',
+    nextChapterBtn: (name) => `ל${name} ←`,
+    chapterDone: (name) => `כל הכבוד! סיימת את ${name}`,
     sessionDue: 'חזרות להיום',
     sessionReview: 'חיזוק',
     exitSession: 'יציאה',
@@ -109,9 +113,9 @@ const STRINGS = Object.freeze({
     intro: 'בחר רמת בחינה ומסלול. ניתן להציץ בחלקים או במילים בזמן הבחינה ולדרג בכנות.',
     levelLabel: 'רמת בחינה:',
     levels: Object.freeze({
-      easy: 'קל · ראשי תיבות',
-      medium: 'בינוני · פתיחות',
-      hard: 'קשה · בעל פה'
+      easy: 'קל',
+      medium: 'בינוני',
+      hard: 'קשה'
     }),
     levelDesc: Object.freeze({
       easy: 'אותיות ראשונות — לחיצה על אות חושפת מילה אחת.',
@@ -125,7 +129,7 @@ const STRINGS = Object.freeze({
     chaptersTitle: 'מבחן לפי פרק:',
     question: (i, n) => `${i} מתוך ${n}`,
     end: 'סיום',
-    sayIt: 'אמור את המשנה בעל פה, ובדוק את עצמך',
+    sayIt: 'אמור את המשנה בעל פה, ואז הצג אותה כדי לבדוק ולדרג',
     easyTip: 'לחיצה על אות חושפת את המילה (נספר כהצצה)',
     mediumTip: 'פתיחות החלקים — לחץ "הצג" על כל חלק או חשוף בהדרגה',
     hintBtn: (step, max) => `רמז (${step}/${max})`,
@@ -177,7 +181,16 @@ const STRINGS = Object.freeze({
     darkMode: 'מצב לילה',
     exportBtn: 'שמור גיבוי',
     importBtn: 'שחזר מגיבוי',
-    resetBtn: 'איפוס התקדמות'
+    resetBtn: 'איפוס התקדמות',
+    appTitle: 'אפליקציה ועדכונים',
+    versionLabel: (v) => `גרסה ${v}`,
+    checkUpdateBtn: 'בדוק עדכון גרסה',
+    updateReady: 'יש גרסה חדשה — לחץ לעדכון (בלי לאבד נתונים)',
+    updateBtn: 'עדכן עכשיו',
+    upToDate: 'אתה על הגרסה העדכנית ביותר ✓',
+    installAndroidBtn: 'התקן כאפליקציה במכשיר',
+    iosTitle: 'התקנה באייפון (אופליין):',
+    iosSteps: 'ב־Safari לחץ על כפתור השיתוף ⬆️ בתחתית המסך ← "הוסף למסך הבית".'
   }),
 
   toast: Object.freeze({
