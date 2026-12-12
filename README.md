@@ -42,3 +42,13 @@ Open `index.html` directly, or serve the folder (needed for the service worker):
 ```
 python -m http.server 8000
 ```
+
+## Android APK & Google Play (AAB)
+
+Every push to `main` automatically builds both:
+- `pirkei-avot-offline.apk` — 100% offline signed Release APK (no `INTERNET` permission, supports in-place upgrades and backup/restore)
+- `pirkei-avot-playstore.aab` — signed Android App Bundle (`targetSdk 35`) ready for Google Play Console
+
+Both are published to the `latest-apk` Release.
+
+Before publishing to **Google Play**, move signing keys to GitHub Repository Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASS`, `KEY_ALIAS`, `KEY_PASS`) and remove `android/app/pirkei-avot-release.jks` from the repo.

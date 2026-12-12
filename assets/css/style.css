@@ -511,6 +511,11 @@ body.dark .segmented button.on { background: var(--primary-soft); color: var(--p
   background: var(--surface-2);
   border: 1px solid var(--line);
 }
+.ios-banner {
+  padding: 12px 14px;
+  background: var(--primary-soft);
+  border-color: rgba(15, 107, 94, 0.25);
+}
 .dot:hover { transform: scale(1.06); }
 .dot.cur { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface) inset; }
 

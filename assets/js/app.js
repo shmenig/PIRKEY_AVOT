@@ -63,6 +63,7 @@ function loadState() {
 
   const cur = readJSON(K.STATE);
   if (cur && typeof cur === 'object' && cur.records) return merge(cur);
+  if (!K.LEGACY) return base;
 
   // Migrate older app versions
   const v64 = readJSON(K.LEGACY.V64);
@@ -489,36 +490,46 @@ function toggleDark() {
 }
 
 function exportBackup() {
+  const filename = `${CONFIG.BACKUP.filePrefix}${todayKey()}.json`;
   const payload = JSON.stringify({ app: CONFIG.BACKUP.app, version: CONFIG.BACKUP.version, exportedAt: new Date().toISOString(), state }, null, 2);
+  if (window.AndroidBridge?.exportBackup) {
+    window.AndroidBridge.exportBackup(filename, payload);
+    return;
+  }
   const url = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${CONFIG.BACKUP.filePrefix}${todayKey()}.json`;
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast(S.toast.backupSaved);
 }
 
+function importBackupText(rawText) {
+  try {
+    const parsed = JSON.parse(String(rawText));
+    const incoming = parsed.state || parsed;
+    if (!incoming || typeof incoming.records !== 'object') throw new Error('invalid');
+    if (!confirm(S.confirm.restore)) return;
+    state = { ...defaultState(), ...incoming, records: incoming.records || {}, log: incoming.log || {} };
+    saveState();
+    applyFont();
+    render();
+    toast(S.toast.backupRestored);
+  } catch (e) {
+    toast(S.toast.backupInvalid);
+  }
+}
+
 function importBackup(file) {
   if (!file) return;
   const r = new FileReader();
-  r.onload = () => {
-    try {
-      const parsed = JSON.parse(String(r.result));
-      const incoming = parsed.state || parsed;
-      if (!incoming || typeof incoming.records !== 'object') throw new Error('invalid');
-      if (!confirm(S.confirm.restore)) return;
-      state = { ...defaultState(), ...incoming, records: incoming.records || {}, log: incoming.log || {} };
-      saveState();
-      applyFont();
-      render();
-      toast(S.toast.backupRestored);
-    } catch (e) {
-      toast(S.toast.backupInvalid);
-    }
-  };
+  r.onload = () => importBackupText(r.result);
   r.readAsText(file);
 }
+
+window.onAndroidBackupExported = (ok) => toast(ok ? S.toast.backupSaved : S.toast.backupInvalid);
+window.onAndroidBackupImport = (text) => { if (text) importBackupText(text); else toast(S.toast.backupInvalid); };
 
 function resetProgress() {
   if (!confirm(S.confirm.reset)) return;
@@ -638,7 +649,17 @@ function renderHome() {
   const today = state.log[todayKey()] || 0;
   const goal = state.goal || CONFIG.DEFAULTS.goal;
 
+  const iosBanner = (isIosBrowser() && !state.iosBannerDismissed)
+    ? `<section class="card ios-banner">
+        <div class="row-between">
+          <strong>${S.progress.iosTitle}</strong>
+          <button type="button" class="link-btn" data-action="dismissIos" aria-label="${S.progress.closeList}">✕</button>
+        </div>
+        <p class="muted small" style="margin:4px 0 0;">${S.progress.iosSteps}</p>
+      </section>` : '';
+
   return `
+    ${iosBanner}
     <section class="card hero">
       <div class="eyebrow">${H.continueEyebrow}</div>
       <div class="hero-title">${last.title}</div>
@@ -1090,8 +1111,9 @@ const ACTIONS = {
   font: (d) => changeFont(Number(d.d)),
   dark: () => toggleDark(),
   export: () => exportBackup(),
-  import: () => $('importFile').click(),
+  import: () => (window.AndroidBridge?.importBackup ? window.AndroidBridge.importBackup() : $('importFile').click()),
   reset: () => resetProgress(),
+  dismissIos: () => { state.iosBannerDismissed = true; saveState(); render(); },
   checkUpdate: () => checkAppUpdate(),
   applyUpdate: () => applyAppUpdate(),
   installPwa: () => triggerInstallPwa()
